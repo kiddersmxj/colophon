@@ -34,6 +34,11 @@ ENTRIES_REPO  ?=
 ENTRIES_GH    ?=
 DEPLOY_KEY    ?= .ssh/colophon-entries
 KEY_SSH       := ssh -i ~/$(DEPLOY_KEY) -o IdentitiesOnly=yes
+# The code. Prod reads it with a read-only deploy key for this repo alone, so
+# the prod host needs no account-wide GitHub key.
+CODE_KEY      ?= .ssh/deploy/colophon
+CODE_SSH      := ssh -i ~/$(CODE_KEY) -o IdentitiesOnly=yes
+CODE_GH       ?= $(shell printf '%s' '$(REPO)' | sed -E 's#^(git@[^:]+:|ssh://git@[^/]+/|https://[^/]+/)##; s#\.git$$##')
 
 VENV          ?= .venv
 PY            ?= $(VENV)/bin/python
@@ -118,13 +123,22 @@ prod-deploy-key: need-prod ## Make the prod host's key for the entries repo and 
 		chmod 600 ~/$(DEPLOY_KEY); cat ~/$(DEPLOY_KEY).pub' \
 		| gh repo deploy-key add - --repo $(ENTRIES_GH) --allow-write --title "colophon@$(PROD_HOST)"
 
+.PHONY: prod-code-key
+prod-code-key: need-prod ## Make the prod host's read-only key for this repo's code and add it to GitHub
+	@# Same shape as prod-deploy-key: only the public half comes back, to gh.
+	@ssh $(PROD_HOST) 'set -e; mkdir -p -m 700 ~/$(dir $(CODE_KEY)); test -f ~/$(CODE_KEY) || \
+		ssh-keygen -q -t ed25519 -N "" -C "$(PROD_HOST)" -f ~/$(CODE_KEY); \
+		chmod 600 ~/$(CODE_KEY); cat ~/$(CODE_KEY).pub' \
+		| gh repo deploy-key add - --repo $(CODE_GH) --title "$(PROD_HOST) colophon read-only"
+
 .PHONY: prod-bootstrap
 prod-bootstrap: need-prod ## First-time setup on prod: code checkout, entries checkout, state dir, venv
 	@ssh $(PROD_HOST) 'set -euo pipefail; \
 		python3 -c "import sys; assert sys.version_info >= (3, 11), sys.version" ; \
 		mkdir -p $(PROD_DIR)/state; chmod 700 $(PROD_DIR)/state; \
 		if [ ! -d $(PROD_DIR)/src/.git ]; then \
-			git clone -q --branch $(BRANCH) $(REPO) $(PROD_DIR)/src; echo "cloned code into $(PROD_DIR)/src"; \
+			test -f ~/$(CODE_KEY) || { echo "no deploy key ~/$(CODE_KEY) on $(PROD_HOST) for the code; run: make prod-code-key" >&2; exit 1; }; \
+			git clone -q -c core.sshCommand="$(CODE_SSH)" --branch $(BRANCH) $(REPO) $(PROD_DIR)/src; echo "cloned code into $(PROD_DIR)/src"; \
 		fi; \
 		if [ ! -d $(PROD_DIR)/entries/.git ]; then \
 			GIT_SSH_COMMAND="$(KEY_SSH)" git clone -q $(ENTRIES_REPO) $(PROD_DIR)/entries; \

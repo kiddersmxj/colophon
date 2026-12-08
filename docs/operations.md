@@ -22,6 +22,11 @@ The entries checkout pushes to `ENTRIES_REPO` with a deploy key that reaches
 that repo only, `~/.ssh/colophon-entries` on the prod host, set as the
 checkout's `core.sshCommand`. The user's own GitHub key is never used for it.
 
+The code checkout reads `REPO` the same way, with a read-only deploy key for
+this repo alone, `~/.ssh/deploy/colophon` (`CODE_KEY`), so the prod host needs
+no account-wide GitHub key. `make prod-bootstrap` stops with "run: make
+prod-code-key" when it is missing.
+
 ## Settings
 
 Your values go in `local.mk` (copy `local.mk.example`; git ignores it). The
@@ -49,6 +54,7 @@ password.
 | step | what it does |
 |---|---|
 | `make prod-deploy-key` | makes the deploy key on the prod host and adds its public half to the entries repo with write access, through `gh` |
+| `make prod-code-key` | the same for the code: a read-only key for this repo, added through `gh` |
 | `make prod-bootstrap` | checks python 3.11+, clones the code and the entries, makes the state dir and venv, and checks port 8796 is free |
 | `make prod-env` | writes `COLOPHON_PUBLIC_URL` and the optional settings into the server's env file |
 | `make deploy` | installs `origin/main`, installs the unit, starts it, prints `/health` |
